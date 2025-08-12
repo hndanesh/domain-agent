@@ -1,0 +1,8 @@
+# Group cloud events by country
+first: 50
+timestamp_in_last_hours: 24
+group_by_fields: ["actorIPMeta.countryCode"]
+include_count: true
+include_group_percentage: true
+include_time_range: true
+order_direction: "DESC"

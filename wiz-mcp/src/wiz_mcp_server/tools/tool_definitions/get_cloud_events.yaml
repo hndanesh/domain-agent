@@ -1,0 +1,484 @@
+name: get_cloud_events
+
+description: >-
+  Retrieve and analyze cloud events from Wiz with comprehensive filtering and grouping capabilities.
+  
+  This tool enables security analysts to investigate cloud activity patterns by:
+  - Filtering by actor email, IP, resource, time window, and more
+  - Grouping results by country, cloud platform, service, or actor
+  - Analyzing event patterns and trends
+  
+  IMPORTANT: Present results in a clear table format showing only the most important fields:
+  timestamp, actor email, event name, cloud platform, resource name, country, and status.
+  If the user requests a different format, follow their specific instructions.
+  Always offer additional detailed information at the end that wasn't included in the table.
+  By default, this tool shows events from the last 24 hours unless a different time filter is specified.
+  
+  Example queries:
+  - "Show me all events by user john@company.com grouped by country"
+  - "Give me resource-level events for the last week"
+  - "Group events by cloud platform for the last 24 hours"
+
+gql_query: |
+  query CloudEventsAnalysis(
+    $first: Int
+    $after: String
+    $filterBy: CloudEventFilters
+    $groupBy: CloudEventGroupBy
+    $orderDirection: OrderDirection
+    $projectId: [String!]
+    $includeCount: Boolean = true
+    $includeGroupPercentage: Boolean = false
+    $includeMinMaxEventTimes: Boolean = false
+  ) {
+    cloudEvents(
+      first: $first
+      after: $after
+      filterBy: $filterBy
+      groupBy: $groupBy
+      orderDirection: $orderDirection
+      projectId: $projectId
+    ) {
+      nodes {
+        ... on CloudEventGroupByResult {
+          values
+          count: countV2 @include(if: $includeCount)
+          groupPercentage @include(if: $includeGroupPercentage)
+          minEventTimeAt @include(if: $includeMinMaxEventTimes)
+          maxEventTimeAt @include(if: $includeMinMaxEventTimes)
+          cloudEvents {
+            id
+            name
+            timestamp
+            severity
+            kind
+            category
+            cloudPlatform
+            actorIP
+            status
+            actor {
+              id
+              email
+              name
+              type
+              externalId
+              actingAs {
+                id
+                name
+                externalId
+              }
+            }
+            actorIPMeta {
+              country
+              countryCode
+              city
+              reputation
+            }
+            subjectResource {
+              id
+              name
+              type
+              region
+            }
+            cloudNativeService
+          }
+        }
+        ... on CloudEvent {
+          id
+          name
+          timestamp
+          severity
+          kind
+          category
+          cloudPlatform
+          actorIP
+          status
+          actor {
+            id
+            email
+            name
+            type
+            externalId
+            actingAs {
+              id
+              name
+              externalId
+            }
+          }
+          actorIPMeta {
+            country
+            countryCode
+            city
+            reputation
+          }
+          subjectResource {
+            id
+            name
+            type
+            region
+          }
+          cloudNativeService
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      totalCountV2
+    }
+  }
+
+gql_mapping:
+  query_name: cloudEvents
+  input_mapping:
+    first: first
+    cursor: after
+    order_direction: orderDirection
+    project_ids: projectId
+    
+    # Time filters
+    timestamp_in_last_hours:
+      path: filterBy.timestamp.inLast.amount
+      description: "Filter events from the last N hours, example: for last 24 hours"
+    timestamp_after:
+      path: filterBy.timestamp.after
+      description: "Filter events after this timestamp, example: \"2025-01-01T00:00:00Z\""
+    timestamp_before:
+      path: filterBy.timestamp.before
+      description: "Filter events before this timestamp, example: \"2025-01-31T23:59:59Z\""
+    
+    # Actor filters
+    actor_email_contains:
+      path: filterBy.actor.email.contains
+      description: "Filter by principal email containing substring, example: \"john@company.com\""
+    actor_email_equals:
+      path: filterBy.actor.email.equals
+      description: "Filter by exact principal email - array of emails exmaple: [\"admin@company.com\", \"root@company.com\"]"
+    actor_external_id_contains:
+      path: filterBy.actor.externalId.contains
+      description: "Filter by principal external ID containing substring - array of strings, example: [\"user123\", \"admin\"]"
+    actor_type:
+      path: filterBy.actor.typeV2.equals
+      description: "Filter by actor type (also known as principal type in Wiz UI), example: [\"USER_ACCOUNT\", \"SERVICE_ACCOUNT\"]"
+    actor_id:
+      path: filterBy.actor.id.equals
+      description: "Filter by actor ID - should be taken from the actor field in the events if possible, example: [\"actor-123\", \"actor-456\"]"
+    
+    # Acting as filters
+    acting_as_external_id:
+      path: filterBy.actor.actingAsExternalId.contains
+      description: "Filter by actingAs external ID containing substring - array of strings example: [\"scsc\", \"admin\"]"
+
+    # Resource filters
+    resource_name_contains:
+      path: filterBy.resource.name.contains
+      description: "Filter by resource name containing substring, example: \"prod-database\""
+    resource_type:
+      path: filterBy.resource.type.equals
+      description: "Filter by resource type, example: [\"VIRTUAL_MACHINE\", \"DATABASE\"]"
+    resource_id:
+      path: filterBy.resource.id.equals
+      description: "Filter by resource ID, example: [\"8cb27b5a-15cc-5906-9273-3adde82f36b7\"]"
+    resource_region:
+      path: filterBy.resource.region.equals
+      description: "Filter by resource region, example: [\"us-east-1\", \"eu-west-1\"]"
+    
+    # Event filters
+    severity:
+      path: filterBy.severity.equals
+      description: "Filter by event severity, example: [\"CRITICAL\", \"HIGH\"]"
+    kind:
+      path: filterBy.kind.equals
+      description: "Filter by event kind (also called 'origin type' in Wiz UI), example: [\"CLOUD_RESOURCE_LOG\", \"WORKLOAD_RUNTIME\"]"
+    category:
+      path: filterBy.category.equals
+      description: "Filter by event category, example: [\"Create\", \"Delete\"]"
+    event_name:
+      path: filterBy.externalName.contains
+      description: "Filter by event name, example: [\"gaga\", \"CreateBucket\"]"
+    origin:
+      path: filterBy.origin.equals
+      description: "Filter by event origin, example: [\"AWS_CLOUDTRAIL\", \"AZURE_ACTIVITY_LOG\"]"
+    
+    cloud_platform:
+      path: filterBy.cloudPlatform.equals
+      description: "Filter by cloud platform, example: [\"AWS\", \"Azure\"]"
+    
+    cloud_native_service:
+      path: filterBy.cloudNativeService.equals
+      description: "Filter by cloud-native service name, example: [\"EC2\", \"S3\"]"
+    
+    # IP and location filters
+    actor_ip:
+      path: filterBy.actor.IP.contains
+      description: "Filter by actor IP address containing substring, example: \"192.168.1.100\""
+    country_code:
+      path: filterBy.actor.IPMetaCountryCode.equals
+      description: "Filter by country code, example: [\"US\", \"GB\", \"DE\"]"
+    
+    # Group by fields - direct array mapping
+    group_by_fields:
+      path: groupBy.fields
+      description: "Array of fields to group by - make sure to deduct equals
+       from the field name or contains from the field name if needed.
+        for example actor.actingAs.id.equals should be written as actor.actingAs.id"
+    
+    # Group by controls
+    include_count: includeCount
+    include_group_percentage: includeGroupPercentage
+    include_time_range: includeMinMaxEventTimes
+
+  output_mapping:
+    events:
+      path: nodes[]
+      description: "List of cloud events or grouped results, example: [\"actorIPMeta.countryCode\", \"actor.email\", \"cloudPlatform\", \"cloudNativeService\"]"
+    total_count: totalCountV2
+    has_next_page: pageInfo.hasNextPage
+    end_cursor: pageInfo.endCursor
+
+input_params:
+  first:
+    type: integer
+    description: "Number of results to return (1-500), example: 25"
+    required: false
+    default: 25
+    validation:
+      min: 1
+      max: 500
+  
+  cursor:
+    type: string
+    description: "Pagination cursor for next page, example: \"cursor-123\""
+    required: false
+  
+  order_direction:
+    type: string
+    description: "Sort order for results, example: \"DESC\", \"ASC\""
+    required: false
+    default: "DESC"
+    allowed_values: ["ASC", "DESC"]
+  
+  # Time filters
+  timestamp_in_last_hours:
+    type: integer
+    description: "Show events from the last N hours, example: 24"
+    required: false
+    example: 24
+  
+  timestamp_after:
+    type: string
+    description: "Show events after this timestamp (ISO format), example: \"2025-01-01T00:00:00Z\""
+    required: false
+    example: "2025-01-01T00:00:00Z"
+  
+  timestamp_before:
+    type: string
+    description: "Show events before this timestamp (ISO format), example: \"2025-01-31T23:59:59Z\""
+    required: false
+    example: "2025-01-31T23:59:59Z"
+  
+  # Actor filters
+  actor_email_contains:
+    type: string
+    description: "Filter by principal email containing this substring, example: \"john@company.com\""
+    required: false
+    example: "john@company.com"
+  
+  actor_email_equals:
+    type: string
+    description: "Filter by exact principal email match, example: \"admin@company.com\""
+    required: false
+    example: "admin@company.com"
+
+  actor_external_id_contains:
+    type: array[string]
+    description: "Filter by principal external ID containing substring - array of strings, example: [\"user123\", \"admin\"]"
+    required: false
+    example: ["user123", "admin"]
+
+  acting_as_external_id:
+    type: array[string]
+    description: "Filter by actingAs external ID containing substring - array of strings example: [\"scsc\", \"admin\"]"
+    required: false
+    example: ["scsc", "admin"]
+
+  actor_id:
+    type: array[string]
+    description: "Filter by principal  ID - should be taken from the actor field in the events if possible, example: [\"actor-123\", \"actor-456\"]"
+    required: false
+    example: ["actor-123", "actor-456"]
+  
+  actor_type:
+    type: array[string]
+    description: "Filter by actor type (also called 'principal type' in Wiz UI). Possible values: INTERNAL_CLOUD_SERVICE, SUBSCRIPTION, USER_ACCOUNT, SERVICE_ACCOUNT, UNKNOWN, PREDEFINED_GROUP, ACCESS_KEY, VIRTUAL_MACHINE, IDENTITY, KUBERNETES_CLUSTER, NETWORK_INTERFACE, NETWORK_ADDRESS, APPLICATION, SERVERLESS, DNS_PRIVATE_RESOLVER. Example: [\"USER_ACCOUNT\", \"SERVICE_ACCOUNT\"]"
+    required: false
+    example: ["USER_ACCOUNT", "SERVICE_ACCOUNT"]
+  
+  # Resource filters
+  resource_name_contains:
+    type: string
+    description: "Filter by resource name containing substring, example: \"prod-database\""
+    required: false
+    example: "prod-database"
+  
+  resource_type:
+    type: array[string]
+    description: "Filter by resource type. Possible values: ANY, ACCESS_FINDING, ACCESS_KEY, ACCESS_ROLE, ACCESS_ROLE_BINDING, ACCESS_ROLE_PERMISSION, AI_DATASET, AI_DEPLOYMENT, AI_EXTENSION, AI_GUARDRAIL, AI_MODEL, AI_PIPELINE, AI_SERVICE, API_ENDPOINT, API_GATEWAY, APPLICATION, ARTIFACT_REGISTRY, ARTIFACT_REPOSITORY, ATTACK_SURFACE_FINDING, AUTHENTICATION_CONFIGURATION, AUTHENTICATION_POLICY, BACKEND_BUCKET, BACKUP_SERVICE, BRANCH_PACKAGE, BUCKET, CALL_CENTER_SERVICE, CDN, CERTIFICATE, CICD_SERVICE, CI_JOB, CI_RUNNER, CI_RUNNER_CONFIG, CI_WORKFLOW, CLOUD_COST_OPPORTUNITY, CLOUD_LOG_CONFIGURATION, CLOUD_ORGANIZATION, CLOUD_RESOURCE, COLLABORATION_WORKSPACE, COMMUNICATION_SERVICE, COMPUTE_INSTANCE_CONFIGURATION, COMPUTE_INSTANCE_GROUP, CONFIGURATION_FINDING, CONFIGURATION_RULE, CONFIGURATION_SCAN, CONFIG_MAP, CONTAINER, CONTAINER_GROUP, CONTAINER_IMAGE, CONTAINER_INSTANCE_GROUP, CONTAINER_REGISTRY, CONTAINER_REPOSITORY, CONTAINER_SERVICE, CONTROLLER_REVISION, DAEMON_SET, DATABASE, DATABASE_TABLE, DATASET_CONFIGURATION, DATA_FINDING, DATA_INVENTORY, DATA_NETWORK_POLICY, DATA_PROCEDURE, DATA_RESOURCE, DATA_SCHEMA, DATA_STORE, DATA_WORKFLOW, DATA_WORKLOAD, DB_SERVER, DEPLOYMENT, DEVELOPMENT_SERVICE, DNS_PRIVATE_RESOLVER, DNS_RECORD, DNS_ZONE, DOMAIN, EMAIL_SERVICE, ENCRYPTION_KEY, ENDPOINT, EXCESSIVE_ACCESS_FINDING, FILE_DESCRIPTOR, FILE_DESCRIPTOR_FINDING, FILE_SYSTEM_SERVICE, FIREWALL, FIREWALL_CONFIGURATION, GATEWAY, GOVERNANCE_POLICY, GOVERNANCE_POLICY_GROUP, GROUP, HOSTED_APPLICATION, HOSTED_TECHNOLOGY, HOST_CONFIGURATION_FINDING, HOST_CONFIGURATION_RULE, HYBRID_STORAGE_SERVICE, IAC_BACKEND, IAC_DECLARATION_INSTANCE, IAC_DEPLOYMENT, IAC_FINDING, IAC_MODULE, IAC_RESOURCE_DECLARATION, IAC_STATE_INSTANCE, IAM_BINDING, IDENTITY, IDENTITY_PROVIDER, INTERNAL_CLOUD_SERVICE, IP_ADDRESS_GROUP, IP_ADDRESS_POOL, IP_RANGE, KUBERNETES_CLUSTER, KUBERNETES_CRON_JOB, KUBERNETES_CUSTOM_RESOURCE, KUBERNETES_CUSTOM_RESOURCE_DEFINITION, KUBERNETES_INGRESS, KUBERNETES_INGRESS_CONTROLLER, KUBERNETES_JOB, KUBERNETES_NETWORK_POLICY, KUBERNETES_NODE, KUBERNETES_PERSISTENT_VOLUME, KUBERNETES_PERSISTENT_VOLUME_CLAIM, KUBERNETES_POD_SECURITY_POLICY, KUBERNETES_SERVICE, KUBERNETES_STORAGE_CLASS, KUBERNETES_VOLUME, LAST_LOGIN, LATERAL_MOVEMENT_FINDING, LOAD_BALANCER, LOCAL_GROUP, LOCAL_USER, MAILBOX, MALWARE, MALWARE_INSTANCE, MANAGED_CERTIFICATE, MANAGED_JUMP_SERVER, MANAGEMENT_SERVICE, MAP_REDUCE_CLUSTER, MEDIA_SERVICE, MESH_GATEWAY, MESH_VIRTUAL_SERVICE, MESSAGING_SERVICE, METADATA_REPOSITORY, MONITOR_ALERT, MONITOR_SERVICE, NAMESPACE, NAT, NETWORK_ADDRESS, NETWORK_APPLIANCE, NETWORK_INTERFACE, NETWORK_ROUTING_RULE, NETWORK_SECURITY_RULE, PACKAGE, PEERING, POD, POLICY_STATEMENT, PORT_RANGE, PREDEFINED_GROUP, PRINCIPAL, PRIVATE_ENDPOINT, PRIVATE_KEY_BINDING, PRIVATE_LINK, PROXY, PROXY_RULE, RAW_ACCESS_POLICY, REGION, REGISTERED_DOMAIN, REPLICA_SET, REPOSITORY, REPOSITORY_BRANCH, REPOSITORY_TAG, RESOURCE_GROUP, ROUTE_TABLE, SAST_FINDING, SAST_RULE, SCHEMA_CONFIGURATION, SEARCH_INDEX, SECRET, SECRET_CONTAINER, SECRET_DATA, SECRET_INSTANCE, SECURITY_EVENT_FINDING, SECURITY_TOOL_FINDING, SECURITY_TOOL_FINDING_TYPE, SECURITY_TOOL_SCAN, SERVERLESS, SERVERLESS_PACKAGE, SERVICE_ACCOUNT, SERVICE_BLUEPRINT, SERVICE_CONFIGURATION, SERVICE_QUOTA, SERVICE_USAGE_TECHNOLOGY, SIMULATION_SERVICE, SNAPSHOT, SOFTWARE_SUPPLY_CHAIN_FINDING, SOFTWARE_SUPPLY_CHAIN_RULE, STATEFUL_SET, STORAGE_ACCOUNT, SUBNET, SUBSCRIPTION, SUPPLY_CHAIN_FINDING, SUPPLY_CHAIN_RULE, SWITCH, TECHNOLOGY, TELECOM_NETWORK, USER_ACCOUNT, VERSION_CONTROL_RESOURCE, VIRTUAL_DESKTOP, VIRTUAL_DRIVE, VIRTUAL_MACHINE, VIRTUAL_MACHINE_IMAGE, VIRTUAL_NETWORK, VIRTUAL_WORKSPACE, VIRTUAL_WORKSTATION, VOLUME, VULNERABILITY, WEAKNESS, WEB_SERVICE. Example: [\"VIRTUAL_MACHINE\", \"DATABASE\"]"
+    required: false
+    example: ["VIRTUAL_MACHINE", "DATABASE"]
+  
+  resource_id:
+    type: array[string]
+    description: "Filter by resource ID, example: [\"8cb27b5a-15cc-5906-9273-3adde82f36b7\"]"
+    required: false
+    example: ["8cb27b5a-15cc-5906-9273-3adde82f36b7"]
+  
+  resource_region:
+    type: array[string]
+    description: "Filter by resource region, example: [\"us-east-1\", \"eu-west-1\"]"
+    required: false
+    example: ["us-east-1", "eu-west-1"]
+  
+  # Event filters
+  severity:
+    type: array[string]
+    description: "Filter by event severity, example: [\"CRITICAL\", \"HIGH\", \"MEDIUM\", \"LOW\", \"INFORMATIONAL\"]"
+    required: false
+    allowed_values: ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL"]
+    example: ["HIGH", "CRITICAL"]
+  
+  kind:
+    type: array[string]
+    description: "Filter by event kind (also called 'origin type' in Wiz UI). Possible values: RUNTIME_EXECUTION_DATA, WORKLOAD_RUNTIME, ADMISSION_CONTROLLER, CLOUD_AUDIT_LOG, CLOUD_NETWORK_LOG, DNS_QUERY_LOG, FILE_INTEGRITY_MONITORING, CSP_THREAT_DETECTION, KUBERNETES_AUDIT_LOG, CI_CD_SCAN, EXTERNAL_DETECTION, CLOUD_RESOURCE_LOG, SOURCE_CODE_COMMIT. Example: [\"CLOUD_RESOURCE_LOG\", \"WORKLOAD_RUNTIME\"]"
+    required: false
+    example: ["CLOUD_RESOURCE_LOG"]
+  
+  category:
+    type: array[string]
+    description: "Filter by event category. Possible values: Delete, Authenticate, Create, Detection, Impersonate, Get, List, Miscellaneous, Modify, Network. Example: [\"Create\", \"Delete\", \"Detection\"]"
+    required: false
+    allowed_values: ["Delete", "Authenticate", "Create", "Detection", "Impersonate", "Get", "List", "Miscellaneous", "Modify", "Network"]
+    example: ["Create", "Delete"]
+  
+  event_name:
+    type: array[string]
+    description: "Filter by event name, example: [\"CreateBucket\", \"DeleteInstance\", \"gaga\"]"
+    required: false
+    example: ["CreateBucket"]
+  
+  origin:
+    type: array[string]
+    description: "Filter by event origin, example: [\"AWS_CLOUDTRAIL\", \"AZURE_ACTIVITY_LOG\", \"GCP_AUDIT_LOG\"]"
+    required: false
+    example: ["AWS_CLOUDTRAIL"]
+  
+  cloud_platform:
+    type: array[string]
+    description: "Filter by cloud platform. Possible values: AWS, GCP, Azure, OCI, OpenShift, Alibaba, Kubernetes, vSphere, AzureDevOps, Linode, GitHub, GitLab, Bitbucket, Terraform, OpenAI, Snowflake, MongoDBAtlas, Databricks, GenericDb, Okta, Microsoft365, Wiz, SelfHosted, ServiceNow, IBM. Example: [\"AWS\", \"Azure\", \"GCP\"]"
+    required: false
+    allowed_values: ["AWS", "GCP", "Azure", "OCI", "OpenShift", "Alibaba", "Kubernetes", "vSphere", "AzureDevOps", "Linode", "GitHub", "GitLab", "Bitbucket", "Terraform", "OpenAI", "Snowflake", "MongoDBAtlas", "Databricks", "GenericDb", "Okta", "Microsoft365", "Wiz", "SelfHosted", "ServiceNow", "IBM"]
+    example: ["AWS", "GCP"]
+  
+  cloud_native_service:
+    type: array[string]
+    description: "Filter by cloud native service, example: [\"EC2\", \"S3\", \"Lambda\"]"
+    required: false
+    example: ["EC2", "S3", "Lambda"]
+  
+  # IP and location filters
+  actor_ip:
+    type: string
+    description: "Filter by actor IP address containing substring, example: \"192.168.1.100\""
+    required: false
+    example: "192.168.1.100"
+  
+  country_code:
+    type: array[string]
+    description: "Filter by country code (ISO 2-letter). Possible values: ad, ae, af, ag, al, ai, am, ao, aq, ar, as, at, au, aw, ax, ba, bb, az, bd, be, bf, bg, bh, bi, bj, bl, bn, bo, bq, bm, br, bs, bt, bv, bw, bz, by, ca, cc, cf, cd, ch, ci, ck, cg, cm, cr, cu, cv, co, cw, cx, cy, de, dj, cz, dk, dz, ec, eg, ee, dm, do, es, er, eh, cl, cn, et, eu, fi, fj, fk, fm, fo, fr, gd, ga, gb, ge, gf, gh, gi, gg, gl, gm, gp, gq, gn, gr, gs, gu, gw, gt, hk, gy, hm, hn, hr, ht, hu, id, ie, il, im, in, io, is, ir, iq, it, je, jm, jo, jp, ke, kg, ki, kh, km, kn, kp, kr, kw, ky, kz, la, lb, li, lk, lc, lr, ls, lt, lv, lu, ly, ma, mc, md, me, mf, mg, mh, ml, mm, mk, mn, mo, mq, mp, mr, ms, mt, mu, mv, mw, mx, my, mz, na, nc, ne, nf, ng, nl, ni, no, np, nu, nr, nz, om, pa, pe, pf, pg, ph, pk, pm, pl, pn, pr, ps, pt, pw, py, qa, re, ro, rs, ru, sa, rw, sb, sc, sd, se, sg, sh, si, sk, sl, sj, sm, sn, so, sr, ss, st, sv, sx, sy, sz, tc, td, tf, tg, th, tj, tk, tl, tm, tn, to, tr, tt, tv, tw, tz, ua, um, us, ug, uy, uz, va, vc, ve, vi, vg, vn, vu, wf, ws, ye, za, yt, zm, zw. Example: [\"US\", \"GB\", \"DE\"]"
+    required: false
+    example: ["US", "GB", "DE"]
+  
+  # Group by options - direct field specification
+  group_by_fields:
+    type: array[string]
+    description: "Fields to group results by, example: [\"actorIPMeta.countryCode\", \"actor.email\", \"cloudPlatform\", \"cloudNativeService\"]"
+    required: false
+    allowed_values: ["actorIPMeta.countryCode", "actor.email", "cloudPlatform", "cloudNativeService"]
+    example: ["cloudPlatform"]
+  
+  # Group by controls
+  include_count:
+    type: boolean
+    description: "Include count in grouped results,"
+    required: false
+    default: true
+  
+  include_group_percentage:
+    type: boolean
+    description: "Include percentage in grouped results"
+    required: false
+    default: false
+  
+  include_time_range:
+    type: boolean
+    description: "Include min/max timestamps in grouped results"
+    required: false
+    default: false
+
+output_fields:
+  events:
+    type: array
+    description: "List of cloud events or grouped results"
+    fields:
+      id: "Event ID"
+      name: "Event name"
+      timestamp: "Event timestamp"
+      severity: "Event severity"
+      kind: "Event kind"
+      category: "Event category"
+      cloud_platform: "Cloud platform"
+      actor_ip: "Actor IP address"
+      status: "Event status"
+      actor: "Actor information"
+      subject_resource: "Affected resource"
+      cloud_native_service: "Cloud service"
+      values: "Group by values (for grouped results)"
+      count: "Event count (for grouped results)"
+  
+  total_count:
+    type: integer
+    description: "Total number of events"
+  
+  has_next_page:
+    type: boolean
+    description: "Whether more results are available"
+  
+  end_cursor:
+    type: string
+    description: "Cursor for next page"
+
+examples:
+  - description: "Recent events by specific user"
+    first: 50
+    timestamp_in_last_hours: 24
+    actor_email_contains: "john@company.com"
+    order_direction: "DESC"
+  
+  - description: "Events grouped by country"
+    first: 100
+    timestamp_in_last_hours: 168
+    group_by_fields: ["actorIPMeta.countryCode"]
+    include_count: true
+    include_group_percentage: true
+  
+  - description: "Critical events on production resources"
+    first: 25
+    severity: ["CRITICAL", "HIGH"]
+    resource_name_contains: "prod"
+    timestamp_in_last_hours: 72
+  
+  - description: "Events grouped by cloud platform"
+    first: 50
+    group_by_fields: ["cloudPlatform"]
+    include_count: true
+    timestamp_in_last_hours: 24

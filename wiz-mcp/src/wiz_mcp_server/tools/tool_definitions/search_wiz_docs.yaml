@@ -1,0 +1,63 @@
+name: search_wiz_docs
+description: >-
+  New tool for searching the Wiz documentation.
+  Use this tool when the user is asking about concepts, how-to instructions, or troubleshooting information 
+  related to Wiz, and it seems like they want an official or reliable explanation from the documentation.
+  Questions about the users Wiz tenant, issues, vulnerabilities, etc. that are related to actual 
+  user data in their Wiz tenant should not be answered by this tool.
+  This tool searches the official Wiz documentation for relevant pages, pulls a short answer, 
+  and includes links to the doc source. Example questions include:
+  - "What is a finding?"
+  - "How do I connect to my tenant?"
+  - "How do I install the Wiz MCP server?"
+
+  Always make sure to include the links to the documentation in the response, even if it's multiple pages.
+  Do not overcomplicate the response, keep it simple and concise. You can ask follow up questions to clarify
+   the user's question and to ask if he wants you to search deeper into the documentation.
+  If you're unsure whether to use this tool, ask the user: "Would you like me to check the Wiz documentation for that?"
+  Limit the consecutive calls to this tool to maximum 5 per a single user question, 
+  there can be multiple questions in a single session.
+
+  If theres an error in the response, that it failed to run the tool - make it clear to the user that there was an error,
+  it might be related to their tenant have this feature disabled.
+
+  The response is coming from the Wiz Documentation and your answer has to be 100% accurate to the source, without any hallucinations.
+  
+gql_query: |
+  query QueryDocs($input: AiAssistantQueryInput!) {
+    aiAssistantQuery(input: $input) {
+      aiAssistantQueryResult {
+        docs {
+          text
+          links {
+            text
+            href
+          }
+        }
+      }
+    }
+  }
+
+gql_mapping:
+  query_name: aiAssistantQuery
+  input_mapping:
+    query_text:
+      path: input.query
+    query_type:
+      path: input.type
+      default: DOCS
+
+input_params:
+  query_text:
+    type: string
+    description: "The natural language question to search the Wiz documentation for. Example: 'How do I install the Wiz MCP server?'"
+    required: true
+    example: "How do I install the Wiz MCP server?"
+
+  query_type:
+    type: string
+    description: "The type of search to perform. Must be 'DOCS'."
+    required: false
+    default: "DOCS"
+    allowed_values:
+      - DOCS
